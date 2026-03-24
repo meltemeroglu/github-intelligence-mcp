@@ -1,110 +1,196 @@
-# 🚀 GitHub Intelligence MCP Server
+# GitHub Intelligence MCP Server
 
-
-
-An enterprise-grade AI-powered Model Context Protocol (MCP) server for exploring GitHub repositories, issues, commits, and related code.
+An enterprise-oriented [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) server that connects AI assistants to GitHub: repositories, issues, commits, related files, and (optionally) pull request actions.
 
 [![Node version](https://img.shields.io/badge/node-%3E%3D18-success.svg?style=flat-square)](https://nodejs.org/en/download/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](https://opensource.org/licenses/MIT)
 [![TypeScript](https://img.shields.io/badge/%3C%2F%3E-TypeScript-%230074c1.svg?style=flat-square)](https://www.typescriptlang.org/)
 
-## 🌟 Overview & Value Proposition
+## Overview
 
-The GitHub Intelligence MCP Server bridges the gap between AI agents and GitHub repositories. By exposing a set of powerful tools via the Model Context Protocol, it enables Large Language Models (LLMs) and AI agents to seamlessly read repository data, analyze issues, find relevant code files, and understand commit histories without leaving their conversational context.
+**Problem:** AI agents need structured, authenticated access to GitHub data without ad-hoc scraping or fragile prompts.
 
-This server is designed for developers, AI engineers, and teams who want to build custom AI workflows, automate issue resolution, and improve codebase understanding through intelligent AI assistants.
+**Solution:** This server exposes a small, typed tool surface over the GitHub REST API. MCP clients (Cursor, Claude Desktop, custom agents) call tools by name; the server validates input, applies policy for write operations, and returns normalized JSON.
 
-## 🏗 Architecture Overview
+**Who it is for:** Teams building AI-assisted triage, code exploration from issues, or semi-automated PR workflows where read access is always on and writes are explicit and gated.
 
-The server is built using the official `@modelcontextprotocol/sdk` and TypeScript. It acts as an integration layer between an MCP-compatible client (such as AI assistants or the MCP Inspector) and the GitHub REST API.
+## Architecture
 
-1. **MCP Client**: Initiates requests (e.g., "Find open issues").
-2. **GitHub Intelligence Server**: Validates requests, handles tool routing, and authenticates with GitHub.
-3. **GitHub API**: Fetches the required repository data.
-4. **Response**: Formats and returns the data back to the AI agent in a structured format for reasoning.
-
-## 🛠 Tool Reference
-
-This MCP server provides the following tools to interact with GitHub:
-
-- **`getRepoInfo`**: Retrieve basic information about a GitHub repository (description, stars, open issues, default branch).
-- **`listOpenIssues`**: List the currently open issues in a repository (supports pagination limit).
-- **`getIssueByNumber`**: Retrieve detailed information about a specific issue, including its body and status.
-- **`findRelatedFilesForIssue`**: (AI Context Tool) Analyzes an issue's content, extracts keywords, and searches the repository to find source code files that are potentially related to the issue.
-- **`getRecentCommits`**: Fetch the most recent commits from a repository's default branch.
-
-## 🚀 Installation & Setup
-
-### Prerequisites
-
-- Node.js (v18 or higher recommended)
-- npm or yarn
-- A GitHub Personal Access Token (PAT) for API access (optional but recommended for higher rate limits and accessing private repositories).
-
-### Installation
-
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/meltemeroglu/github-intelligence-mcp.git
-   cd github-intelligence-mcp
-   ```
-
-2. Install the dependencies:
-   ```bash
-   npm install
-   ```
-
-3. Build the project:
-   ```bash
-   npm run build
-   ```
-
-## ⚙️ Environment Configuration
-
-To avoid rate limits and access private repositories, you can optionally configure your GitHub Personal Access Token. 
-
-Set the `GITHUB_TOKEN` environment variable before running the server, or configure it in your MCP client's configuration file (e.g., modifying `mcp_config.json` for AI agents).
-
-```bash
-export GITHUB_TOKEN="github_pat_your_token_here"
+```
+┌─────────────────┐     stdio (MCP)      ┌──────────────────────────┐
+│  MCP client     │ ◄──────────────────► │  github-intelligence-mcp │
+│  (Cursor, etc.) │                      │  (TypeScript + MCP SDK)   │
+└─────────────────┘                      └────────────┬─────────────┘
+                                                      │
+                                                      │ HTTPS
+                                                      ▼
+                                           ┌─────────────────────┐
+                                           │  GitHub REST API     │
+                                           └─────────────────────┘
 ```
 
-## 💡 Usage Examples & Prompts
+- **Transport:** stdio (typical for local MCP servers).
+- **Read tools:** Allowed for all configured clients by default.
+- **Write tools:** Disabled unless you explicitly enable them and assign a sufficient role (see [Environment variables](#environment-variables)).
 
-You can use this MCP server with any compatible MCP client. Here are some example prompts you can use with your AI agents:
+## Tool reference
 
-**Repository Analysis:**
-> "Use the GitHub Intelligence server to tell me about the architecture of `meltemeroglu/github-intelligence-mcp`."
+Registered tool names match what MCP clients must invoke (snake_case with `github_` prefix).
 
-**Issue Investigation:**
-> "List the open issues for `meltemeroglu/github-intelligence-mcp`. For issue #3, analyze the description and find the related files in the codebase that I would need to modify to fix it."
+### Read tools
 
-**Recent Activity:**
-> "What are the latest 5 commits in this repository? Summarize the recent changes."
+| Tool | Purpose |
+|------|---------|
+| `github_get_repository` | Repository metadata (description, stars, open issues, default branch). |
+| `github_list_open_issues` | Open issues; optional `limit` caps how many are returned. |
+| `github_get_issue_by_number` | Full issue payload for a given issue number. |
+| `github_find_related_files_for_issue` | Keyword-style search over the repo to suggest files related to an issue. |
+| `github_get_recent_commits` | Recent commits on the default branch. |
 
-## 🔄 Example Workflow
+### Write tools (optional)
 
-**Issue Analysis to Implementation Plan**
-1. **AI Agent:** Calls `listOpenIssues` to find tasks.
-2. **User:** "Let's work on issue #1."
-3. **AI Agent:** Calls `getIssueByNumber` to read the bug description.
-4. **AI Agent:** Calls `findRelatedFilesForIssue` to locate the faulty code files.
-5. **AI Agent:** Formulates a step-by-step implementation plan and proposes code changes.
+| Tool | Purpose |
+|------|---------|
+| `github_create_pull_request` | Open a PR from `head` into `base` (e.g. feature branch → `main`). |
+| `github_add_pull_request_review` | Submit `COMMENT`, `APPROVE`, or `REQUEST_CHANGES` on a PR. |
 
-## 🤝 Contribution Guidelines
+Write tools require `ENABLE_WRITE_TOOLS=true` and a role of `repo_writer` or `admin` via `MCP_USER_ROLE`. See policy in `src/utils/policy.ts`.
 
-Contributions are welcome! If you're looking to help improve the GitHub Intelligence MCP Server:
+## Prerequisites
 
-1. Fork the repository.
-2. Create a new branch for your feature (`git checkout -b feature/amazing-feature`).
-3. Commit your changes (`git commit -m 'Add some amazing feature'`).
-4. Push to the branch (`git push origin feature/amazing-feature`).
-5. Open a Pull Request.
+- **Node.js** 18 or newer
+- **npm** (or compatible package manager)
+- **GitHub Personal Access Token (PAT)** with scopes appropriate to your use case:
+  - Read-only workflows: `public_repo` (public repos) or `repo` (private repos).
+  - Creating PRs or reviews: typically `repo` and pull request permissions as required by your org.
 
-Please make sure to run tests and follow the existing TypeScript coding style. Open an issue first to discuss major changes.
+## Installation
 
-## 📜 Scripts
+```bash
+git clone https://github.com/meltemeroglu/github-intelligence-mcp.git
+cd github-intelligence-mcp
+npm install
+npm run build
+```
 
-- **`npm run dev`**: Run the server in development mode using `tsx`.
-- **`npm run build`**: Compile the TypeScript code.
-- **`npm start`**: Run the compiled server from `dist`.
+Run the compiled server:
+
+```bash
+npm start
+```
+
+Development (no separate build step):
+
+```bash
+npm run dev
+```
+
+Inspect tools interactively:
+
+```bash
+npm run inspect
+```
+
+## Environment variables
+
+| Variable | Purpose |
+|----------|---------|
+| `GITHUB_TOKEN` | Authenticates GitHub API calls. Strongly recommended to avoid low unauthenticated rate limits and to access private repositories. |
+| `ENABLE_WRITE_TOOLS` | Set to `true` to allow write tools. Default behavior keeps writes off. |
+| `MCP_USER_ROLE` | `read_only` (default), `repo_writer`, or `admin`. Write tools require `repo_writer` or `admin` when enabled. |
+| `REQUIRE_WRITE_APPROVAL` | Exposed in policy responses for clients; default `true` (see `.env.example`). |
+| `WRITE_TOOLS_DRY_RUN` | Default `true`: write tools return a dry-run plan without calling mutating GitHub APIs. Set to `false` for live PR/review operations. |
+
+Copy `.env.example` to `.env` and adjust values, or export variables in your shell. Example for read-only local use:
+
+```bash
+export GITHUB_TOKEN="ghp_xxxxxxxx"
+npm start
+```
+
+**Security notes:** Do not commit tokens. Prefer environment variables or your MCP host’s secret store. Use a PAT with minimal scopes. Treat write tools as production controls: enable only where needed and use dry-run until you trust your automation.
+
+**Live writes:** With `WRITE_TOOLS_DRY_RUN=false`, mutating tools still expect `approved: true` on the tool call before performing the GitHub API action (see `src/tools/write/createPullRequest.ts` and `src/tools/write/addPullRequestReview.ts`).
+
+## MCP client configuration (Cursor example)
+
+Add a server entry that runs this package via Node. Adjust paths to your clone.
+
+```json
+{
+  "mcpServers": {
+    "github-intelligence": {
+      "command": "node",
+      "args": ["/absolute/path/to/github-intelligence-mcp/dist/index.js"],
+      "env": {
+        "GITHUB_TOKEN": "${env:GITHUB_TOKEN}"
+      }
+    }
+  }
+}
+```
+
+For development you can point `args` at `tsx` and the `src/index.ts` entry if your setup supports it, or run `npm run build` and use `dist/index.js` as above.
+
+## Usage examples (prompts)
+
+These work well with agents that already have this MCP server enabled.
+
+**Repository snapshot**
+
+> Using `github_get_repository`, summarize `owner/repo`: default branch, stars, and open issue count.
+
+**Triage**
+
+> Call `github_list_open_issues` for `owner/repo` with a limit of 10. Group issues by likely theme.
+
+**Deep dive on one issue**
+
+> Fetch issue #N with `github_get_issue_by_number`, then use `github_find_related_files_for_issue` and outline what to change.
+
+**Recent changes**
+
+> Use `github_get_recent_commits` and summarize the last five commits in one paragraph.
+
+**Pull request (writes enabled)**
+
+> After I push branch `fix/readme-typo`, create a PR into `main` with `github_create_pull_request` with a clear title and body.
+
+## Example workflow: issue → plan → PR
+
+1. `github_list_open_issues` — pick an issue.
+2. `github_get_issue_by_number` — read scope and acceptance criteria.
+3. `github_find_related_files_for_issue` — locate candidate files.
+4. Implement changes locally; commit and push a branch.
+5. With write tools enabled and dry-run off: `github_create_pull_request` from your branch to the target base.
+6. Optional: `github_add_pull_request_review` for automated or human-in-the-loop review events.
+
+## Troubleshooting
+
+| Symptom | Check |
+|--------|--------|
+| `403` or rate limit errors | Set `GITHUB_TOKEN`; confirm token is valid and not expired. |
+| Write tool “disabled” or unauthorized | `ENABLE_WRITE_TOOLS=true`, `MCP_USER_ROLE=repo_writer` or `admin`, and `WRITE_TOOLS_DRY_RUN=false` if you need real API writes. |
+| Empty or partial issue lists | GitHub pagination and filters; confirm `owner`/`repo` strings and that issues are not pull requests (server filters PRs where applicable). |
+
+## Contributing
+
+1. Fork the repository and create a branch (`feature/…` or `fix/…`).
+2. Keep changes focused; match existing TypeScript style.
+3. Run `npm run build` before submitting.
+4. Open a pull request with a clear description.
+
+For larger features, open an issue first to align on scope.
+
+## Scripts
+
+| Script | Command |
+|--------|---------|
+| Develop | `npm run dev` |
+| Build | `npm run build` |
+| Production | `npm start` |
+| MCP Inspector | `npm run inspect` |
+
+## License
+
+MIT (see `package.json`).
