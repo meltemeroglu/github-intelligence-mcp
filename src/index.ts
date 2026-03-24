@@ -4,8 +4,10 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { registeredTools } from "./tools/index.js";
 import { auditLog } from "./utils/audit.js";
 import { canExecuteTool } from "./utils/policy.js";
-import { errorResponse } from "./utils/response.js";
-import { approvalRequiredResponse } from "./utils/approval.js";
+import {
+    unauthorizedToolResponse,
+    serverWriteConfigMissingResponse,
+} from "./utils/authResponse.js";
 
 const server = new McpServer({
     name: "github-intelligence-mcp",
@@ -14,40 +16,35 @@ const server = new McpServer({
 
 for (const tool of registeredTools) {
     server.registerTool(tool.name, tool.definition, async (args) => {
-        const policy = canExecuteTool(tool.name, tool.type);
+        const userRole = process.env.MCP_USER_ROLE ?? "read_only";
 
-        auditLog({
-            tool: tool.name,
-            status: "success",
-            details: {
-                phase: "policy-check",
-                toolType: tool.type,
-                allowed: policy.allowed,
-                requiresApproval: policy.requiresApproval,
-                dryRunOnly: policy.dryRunOnly,
-                reason: policy.reason,
-            },
+        const policy = canExecuteTool(tool.name, tool.type, {
+            userRole,
         });
 
         if (!policy.allowed) {
-            return errorResponse(`Tool execution denied: ${policy.reason}`, {
+            auditLog({
                 tool: tool.name,
-                toolType: tool.type,
+                status: "error",
+                details: {
+                    phase: "authorization-denied",
+                    toolType: tool.type,
+                    userRole,
+                    denialType: policy.denialType,
+                    reason: policy.reason,
+                },
             });
-        }
 
-        if (tool.type === "write" && policy.requiresApproval) {
-            return approvalRequiredResponse(tool.name, {
-                toolType: tool.type,
-                dryRunOnly: policy.dryRunOnly,
-                reason: policy.reason,
-            });
+            if (policy.denialType === "disabled") {
+                return serverWriteConfigMissingResponse(tool.name);
+            }
+
+            return unauthorizedToolResponse(tool.name, policy.reason);
         }
 
         return tool.handler(args);
     });
 }
-
 
 const transport = new StdioServerTransport();
 await server.connect(transport);

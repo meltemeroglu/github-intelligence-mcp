@@ -123,3 +123,25 @@ export async function createPullRequest(
 
     return handleResponse(response);
 }
+
+export async function addPullRequestReview(
+    owner: string,
+    repo: string,
+    pullNumber: number,
+    body: string,
+    event: "COMMENT" | "APPROVE" | "REQUEST_CHANGES"
+) {
+    const response = await fetchWithTimeout(
+        `${GITHUB_API_BASE}/repos/${owner}/${repo}/pulls/${pullNumber}/reviews`,
+        {
+            method: "POST",
+            headers: getHeaders(),
+            body: JSON.stringify({
+                body,
+                event,
+            }),
+        }
+    );
+
+    return handleResponse(response);
+}
