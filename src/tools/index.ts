@@ -23,7 +23,10 @@ import {
     createPullRequestConfig,
     createPullRequestHandler,
 } from "./write/createPullRequest.js";
-
+import {
+    addPullRequestReviewConfig,
+    addPullRequestReviewHandler,
+} from "./write/addPullRequestReview.js";
 
 export type ToolType = "read" | "write";
 
@@ -68,5 +71,10 @@ export const registeredTools: RegisteredTool[] = [
         ...createPullRequestConfig,
         type: "write",
         handler: createPullRequestHandler,
+    },
+    {
+        ...addPullRequestReviewConfig,
+        type: "write",
+        handler: addPullRequestReviewHandler,
     },
 ];
