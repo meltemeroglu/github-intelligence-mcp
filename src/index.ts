@@ -1,71 +1,50 @@
+import "dotenv/config";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-
+import { registeredTools } from "./tools/index.js";
+import { auditLog } from "./utils/audit.js";
+import { canExecuteTool } from "./utils/policy.js";
 import {
-    getRepoInfoConfig,
-    getRepoInfoHandler,
-} from "./tools/read/getRepoInfo.js";
-import {
-    getRecentCommitsConfig,
-    getRecentCommitsHandler,
-} from "./tools/read/getRecentCommits.js";
-import {
-    getIssueByNumberConfig,
-    getIssueByNumberHandler,
-} from "./tools/read/getIssueByNumber.js";
-import {
-    listOpenIssuesConfig,
-    listOpenIssuesHandler,
-} from "./tools/read/listOpenIssues.js";
-import {
-    findRelatedFilesForIssueConfig,
-    findRelatedFilesForIssueHandler,
-} from "./tools/read/findRelatedFilesForIssue.js";
-import {
-    createPullRequestConfig,
-    createPullRequestHandler,
-} from "./tools/write/createPullRequest.js";
+    unauthorizedToolResponse,
+    serverWriteConfigMissingResponse,
+} from "./utils/authResponse.js";
 
 const server = new McpServer({
     name: "github-intelligence-mcp",
     version: "1.0.0",
 });
 
-server.registerTool(
-    getRepoInfoConfig.name,
-    getRepoInfoConfig.definition,
-    getRepoInfoHandler
-);
+for (const tool of registeredTools) {
+    server.registerTool(tool.name, tool.definition, async (args) => {
+        const userRole = process.env.MCP_USER_ROLE ?? "read_only";
 
-server.registerTool(
-    getRecentCommitsConfig.name,
-    getRecentCommitsConfig.definition,
-    getRecentCommitsHandler
-);
+        const policy = canExecuteTool(tool.name, tool.type, {
+            userRole,
+        });
 
-server.registerTool(
-    getIssueByNumberConfig.name,
-    getIssueByNumberConfig.definition,
-    getIssueByNumberHandler
-);
+        if (!policy.allowed) {
+            auditLog({
+                tool: tool.name,
+                status: "error",
+                details: {
+                    phase: "authorization-denied",
+                    toolType: tool.type,
+                    userRole,
+                    denialType: policy.denialType,
+                    reason: policy.reason,
+                },
+            });
 
-server.registerTool(
-    listOpenIssuesConfig.name,
-    listOpenIssuesConfig.definition,
-    listOpenIssuesHandler
-);
+            if (policy.denialType === "disabled") {
+                return serverWriteConfigMissingResponse(tool.name);
+            }
 
-server.registerTool(
-    findRelatedFilesForIssueConfig.name,
-    findRelatedFilesForIssueConfig.definition,
-    findRelatedFilesForIssueHandler
-);
+            return unauthorizedToolResponse(tool.name, policy.reason);
+        }
 
-server.registerTool(
-    createPullRequestConfig.name,
-    createPullRequestConfig.definition,
-    createPullRequestHandler
-);
+        return tool.handler(args);
+    });
+}
 
 const transport = new StdioServerTransport();
 await server.connect(transport);
