@@ -33,6 +33,26 @@ An enterprise-oriented [Model Context Protocol](https://modelcontextprotocol.io/
 - **Read tools:** Allowed for all configured clients by default.
 - **Write tools:** Disabled unless you explicitly enable them and assign a sufficient role (see [Environment variables](#environment-variables)).
 
+### CI / GitHub Actions (read-only plugin)
+
+- **Plugin:** `src/plugins/ci/` — default provider is GitHub Actions (`github_actions`); only GitHub REST reads, no workflow writes.
+- **Stateless + idempotent:** No server-side CI session; pinning with `run_id` / `job_id` targets a fixed run/job. Each call re-fetches from GitHub.
+- **Job-level tracking:** Responses include `failedJobs` (every failed job in the run) plus `selectedJobId` / `selectedJobName` for the log used.
+
+#### CI quickstart (mental model)
+
+**Goal:** Turn a red GitHub Actions run into structured JSON for an assistant—**read-only**, no workflow triggers.
+
+**Flow (one tool):**
+
+1. MCP calls `github_get_failed_ci_analysis` with `owner`, `repo`, and optionally `branch`, `run_id`, `job_id`.
+2. Server asks GitHub which workflow run / jobs failed, then downloads the **selected failed job** log as a ZIP.
+3. ZIP is unpacked with the system **`unzip`** or **`tar -xf`** (see `src/utils/jobLogsZip.ts`), files merged into one text blob.
+4. `analyzeCIError` scans lines for common patterns (TypeScript, tests, missing modules).
+5. Response JSON includes `ci` (SHAs, `stale`, run metadata), `failedJobs`, `analysis`, `logExcerpt`, `hints`, and `idempotencyKey`.
+
+**Code map:** `src/tools/read/getFailedCiAnalysis.ts` (MCP entry) → `src/plugins/ci/githubActionsPlugin.ts` (orchestration) → `src/services/github.ts` (`getFailedCiDetails`) → `src/utils/jobLogsZip.ts` (ZIP → text).
+
 ## Tool reference
 
 Registered tool names match what MCP clients must invoke (snake_case with `github_` prefix).
@@ -46,6 +66,7 @@ Registered tool names match what MCP clients must invoke (snake_case with `githu
 | `github_get_issue_by_number` | Full issue payload for a given issue number. |
 | `github_find_related_files_for_issue` | Keyword-style search over the repo to suggest files related to an issue. |
 | `github_get_recent_commits` | Recent commits on the default branch. |
+| `github_get_failed_ci_analysis` | Actions read-only plugin: job-level `failedJobs`, log excerpt + pattern analysis, `stale`, `idempotencyKey`. Optional `branch`, `run_id`, `job_id` (pin run/job). |
 
 ### Write tools (optional)
 

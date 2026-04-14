@@ -20,6 +20,10 @@ import {
     findRelatedFilesForIssueHandler,
 } from "./read/findRelatedFilesForIssue.js";
 import {
+    getFailedCiAnalysisConfig,
+    getFailedCiAnalysisHandler,
+} from "./read/getFailedCiAnalysis.js";
+import {
     createPullRequestConfig,
     createPullRequestHandler,
 } from "./write/createPullRequest.js";
@@ -27,6 +31,7 @@ import {
     addPullRequestReviewConfig,
     addPullRequestReviewHandler,
 } from "./write/addPullRequestReview.js";
+
 
 export type ToolType = "read" | "write";
 
@@ -66,6 +71,11 @@ export const registeredTools: RegisteredTool[] = [
         ...findRelatedFilesForIssueConfig,
         type: "read",
         handler: findRelatedFilesForIssueHandler,
+    },
+    {
+        ...getFailedCiAnalysisConfig,
+        type: "read",
+        handler: getFailedCiAnalysisHandler,
     },
     {
         ...createPullRequestConfig,
